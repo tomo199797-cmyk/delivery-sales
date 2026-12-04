@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#173b57">
+<title>配達売上管理</title>
+<style>
+:root{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:#17212b;background:#f3f6f8}
+*{box-sizing:border-box}body{margin:0;padding:14px;max-width:760px;margin-inline:auto}
+header{background:#173b57;color:white;padding:19px;border-radius:16px;margin-bottom:13px}
+h1{font-size:22px;margin:0 0 5px}header p{margin:0;color:#d6e3ec;font-size:13px}
+.panel{background:white;border-radius:14px;padding:15px;margin:12px 0;box-shadow:0 2px 10px #1425360c}
+h2{font-size:16px;margin:0 0 12px}
+label{font-size:13px;color:#52616d;display:block;margin-bottom:5px}
+input{font:inherit;border:1px solid #cbd5dc;border-radius:9px;padding:10px;width:100%;min-width:0;background:white}
+input[type=number]{text-align:right}
+.rate-grid,.summary-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.summary{background:#f2f6f9;border-radius:11px;padding:12px}
+.summary small{display:block;color:#5c6b76;font-size:12px}
+.summary strong{display:block;font-size:20px;margin-top:4px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.summary.total{background:#e8f1f7;grid-column:1/-1}
+.summary.total strong{font-size:28px;color:#173b57}
+.monthrow{display:flex;align-items:end;gap:10px}.monthrow>div{flex:1}
+.tablewrap{overflow-x:auto}
+table{border-collapse:collapse;width:100%;min-width:430px}
+th,td{padding:9px 6px;border-bottom:1px solid #e7ecef;text-align:center;font-size:13px}
+th{color:#52616d;font-weight:600;background:#f8fafb}
+td.day{text-align:left;white-space:nowrap;font-weight:600}
+td input{padding:9px 5px}
+button{border:0;border-radius:10px;padding:11px 13px;font:inherit;font-weight:650;cursor:pointer}
+.primary{background:#173b57;color:white;width:100%}
+.secondary{background:#eaf0f4;color:#173b57}
+.danger{background:#fff0ee;color:#a33a2b;padding:7px 9px;font-size:12px}
+.actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+.actions button{flex:1}
+.note{font-size:12px;color:#65737d;line-height:1.6}
+.rate-note{font-size:12px;color:#65737d;margin-top:9px}
+.empty{text-align:center;color:#75828b;padding:20px}
+@media(max-width:420px){body{padding:10px}.summary strong{font-size:18px}.summary.total strong{font-size:25px}}
+</style>
+</head>
+<body>
+<header>
+  <h1>配達売上管理</h1>
+  <p>毎日の個数を入力すると、月間売上を自動集計します</p>
+</header>
+
+<section class="panel">
+  <div class="monthrow">
+    <div><label for="month">集計する月</label><input id="month" type="month"></div>
+    <button class="secondary" id="todayBtn">今月</button>
+  </div>
+</section>
+
+<section class="panel">
+  <h2>単価設定</h2>
+  <div class="rate-grid">
+    <div><label for="generalRate">一般（円／個）</label><input id="generalRate" type="number" min="0" step="1" value="168"></div>
+    <div><label for="nekoRate">ネコポス（円／個）</label><input id="nekoRate" type="number" min="0" step="1" value="46"></div>
+  </div>
+  <div class="rate-note">請求書の単価を初期設定しています。必要に応じて変更できます。</div>
+</section>
+
+<section class="panel">
+  <h2>月間売上</h2>
+  <div class="summary-grid">
+    <div class="summary"><small>一般 合計個数</small><strong id="generalCount">0個</strong></div>
+    <div class="summary"><small>ネコポス 合計個数</small><strong id="nekoCount">0個</strong></div>
+    <div class="summary"><small>一般 売上</small><strong id="generalSales">0円</strong></div>
+    <div class="summary"><small>ネコポス 売上</small><strong id="nekoSales">0円</strong></div>
+    <div class="summary"><small>小計（税抜）</small><strong id="subtotal">0円</strong></div>
+    <div class="summary"><small>消費税（10%）</small><strong id="tax">0円</strong></div>
+    <div class="summary total"><small>支払金額（税込）</small><strong id="total">0円</strong></div>
+  </div>
+</section>
+
+<section class="panel">
+  <h2>毎日の配達個数</h2>
+  <div class="tablewrap">
+    <table>
+      <thead><tr><th>日付</th><th>一般（個）</th><th>ネコポス（個）</th><th>操作</th></tr></thead>
+      <tbody id="entries"></tbody>
+    </table>
+  </div>
+  <p class="note">個数を入力すると自動保存・再計算されます。入力内容はこの端末のブラウザ内に保存されます。</p>
+  <div class="actions">
+    <button class="secondary" id="clearMonth">この月の入力を消去</button>
+    <button class="secondary" id="csvBtn">CSVを書き出す</button>
+  </div>
+</section>
+<script>
+const $=id=>document.getElementById(id);
+const yen=n=>Math.round(n).toLocaleString('ja-JP')+'円';
+const key=()=>`delivery-sales-${$('month').value}`;
+let records={};
+function load(){
+  try{records=JSON.parse(localStorage.getItem(key())||'{}')}catch(e){records={}}
+  render();
+}
+function save(){localStorage.setItem(key(),JSON.stringify(records));calculate()}
+function daysInMonth(){const [y,m]=$('month').value.split('-').map(Number);return new Date(y,m,0).getDate()}
+function render(){
+  const tbody=$('entries');tbody.innerHTML='';
+  for(let d=1;d<=daysInMonth();d++){
+    const v=records[d]||{general:'',neko:''};
+    const tr=document.createElement('tr');
+    const date=document.createElement('td');date.className='day';date.textContent=`${Number($('month').value.slice(5))}/${d}`;
+    tr.appendChild(date);
+    for(const type of ['general','neko']){
+      const td=document.createElement('td'),input=document.createElement('input');
+      input.type='number';input.min='0';input.step='1';input.inputMode='numeric';
+      input.placeholder='0';input.value=v[type]??'';input.setAttribute('aria-label',`${d}日 ${type==='general'?'一般':'ネコポス'}個数`);
+      input.addEventListener('input',()=>{records[d]=records[d]||{general:'',neko:''};records[d][type]=input.value;save()});
+      td.appendChild(input);tr.appendChild(td);
+    }
+    const td=document.createElement('td'),btn=document.createElement('button');btn.className='danger';btn.textContent='消去';
+    btn.addEventListener('click',()=>{delete records[d];save();render()});td.appendChild(btn);tr.appendChild(td);
+    tbody.appendChild(tr);
+  }
+  calculate();
+}
+function calculate(){
+  let gc=0,nc=0;
+  Object.values(records).forEach(v=>{gc+=Math.max(0,Number(v.general)||0);nc+=Math.max(0,Number(v.neko)||0)});
+  const gs=gc*(Number($('generalRate').value)||0),ns=nc*(Number($('nekoRate').value)||0);
+  const sub=gs+ns,tax=Math.round(sub*.1);
+  $('generalCount').textContent=gc.toLocaleString('ja-JP')+'個';
+  $('nekoCount').textContent=nc.toLocaleString('ja-JP')+'個';
+  $('generalSales').textContent=yen(gs);$('nekoSales').textContent=yen(ns);
+  $('subtotal').textContent=yen(sub);$('tax').textContent=yen(tax);$('total').textContent=yen(sub+tax);
+}
+$('month').value=new Date().toISOString().slice(0,7);
+$('month').addEventListener('change',load);
+$('todayBtn').addEventListener('click',()=>{$('month').value=new Date().toISOString().slice(0,7);load()});
+$('generalRate').addEventListener('input',calculate);$('nekoRate').addEventListener('input',calculate);
+$('clearMonth').addEventListener('click',()=>{if(confirm('選択中の月の入力をすべて消去します。よろしいですか？')){records={};save();render()}});
+$('csvBtn').addEventListener('click',()=>{
+ let rows=[['日付','一般個数','ネコポス個数']];
+ for(let d=1;d<=daysInMonth();d++){let v=records[d]||{};rows.push([`${$('month').value}-${String(d).padStart(2,'0')}`,v.general||0,v.neko||0])}
+ const csv='\ufeff'+rows.map(r=>r.join(',')).join('\r\n');
+ const a=document.createElement('a'),url=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));
+ a.href=url;a.download=`配達個数_${$('month').value}.csv`;a.click();URL.revokeObjectURL(url);
+});
+load();
+</script>
+</body>
+</html>
